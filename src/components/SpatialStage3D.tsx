@@ -33,6 +33,12 @@ import {
   type LoadedArtifactRig,
   type SharedPbrTextures
 } from '../three/loadArtifactGlb';
+import {
+  configureWebXrRenderer,
+  detectWebXrSupport,
+  toggleImmersiveVrSession,
+  type WebXrCapabilityState
+} from '../three/webXrSupport';
 import type { CameraFocusEvent, SnapPulseEvent } from '../App';
 import {
   CheckCircle2,
@@ -48,6 +54,7 @@ import {
   Scissors,
   Sparkles,
   Sun,
+  View,
   Volume2,
   VolumeX
 } from 'lucide-react';
@@ -187,7 +194,14 @@ export const SpatialStage3D: React.FC<SpatialStage3DProps> = ({
     offset: new THREE.Vector3(),
     lastPos: null
   });
+  const xrSessionRef = useRef<XRSession | null>(null);
   const [glbReady, setGlbReady] = useState<boolean>(false);
+  const [webXrState, setWebXrState] = useState<WebXrCapabilityState>({
+    status: 'checking',
+    supported: false,
+    messageZh: '正在检测 WebXR immersive-vr 能力...'
+  });
+  const [showWebXrFallbackNotice, setShowWebXrFallbackNotice] = useState<boolean>(false);
 
   const progress = useMemo(() => getAssemblyProgress(assemblyState), [assemblyState]);
   const activeStep = progress.activeStep;
@@ -275,9 +289,17 @@ export const SpatialStage3D: React.FC<SpatialStage3DProps> = ({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    configureWebXrRenderer(renderer);
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
+
+    let disposed = false;
+    detectWebXrSupport().then((capability) => {
+      if (!disposed) {
+        setWebXrState(capability);
+      }
+    });
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
@@ -660,7 +682,6 @@ export const SpatialStage3D: React.FC<SpatialStage3DProps> = ({
     });
     resizeObserver.observe(container);
 
-    let rafId = 0;
     const clock = new THREE.Clock();
     const targetKeyPos = new THREE.Vector3();
     const targetKeyColor = new THREE.Color();
@@ -670,7 +691,6 @@ export const SpatialStage3D: React.FC<SpatialStage3DProps> = ({
     const targetEmberColor = new THREE.Color();
 
     const animate = () => {
-      rafId = window.requestAnimationFrame(animate);
       const dt = Math.min(0.05, clock.getDelta());
       const elapsed = clock.elapsedTime;
       const p = propsRef.current;
@@ -706,16 +726,18 @@ export const SpatialStage3D: React.FC<SpatialStage3DProps> = ({
         orbitRef.current.yaw += dt * 0.28;
       }
 
-      const modeZoomBoost = p.stageMode === 'ASSEMBLY' ? 1.18 : p.explodeProgress * 1.48;
-      const r = orbitRef.current.zoom + modeZoomBoost;
-      const pitch = orbitRef.current.pitch;
-      const yaw = orbitRef.current.yaw;
-      camera.position.set(
-        r * Math.cos(pitch) * Math.sin(yaw),
-        r * Math.sin(pitch) + (p.stageMode === 'ASSEMBLY' ? 0.22 : 0.05),
-        r * Math.cos(pitch) * Math.cos(yaw)
-      );
-      camera.lookAt(0, p.stageMode === 'ASSEMBLY' ? 0.14 : -0.05, 0);
+      if (!renderer.xr.isPresenting) {
+        const modeZoomBoost = p.stageMode === 'ASSEMBLY' ? 1.18 : p.explodeProgress * 1.48;
+        const r = orbitRef.current.zoom + modeZoomBoost;
+        const pitch = orbitRef.current.pitch;
+        const yaw = orbitRef.current.yaw;
+        camera.position.set(
+          r * Math.cos(pitch) * Math.sin(yaw),
+          r * Math.sin(pitch) + (p.stageMode === 'ASSEMBLY' ? 0.22 : 0.05),
+          r * Math.cos(pitch) * Math.cos(yaw)
+        );
+        camera.lookAt(0, p.stageMode === 'ASSEMBLY' ? 0.14 : -0.05, 0);
+      }
 
       // Live 3-Preset Architectural Museum Studio Directional Lighting Rig
       const studioSpec = STUDIO_LIGHTING_PRESETS[p.lightingPreset] ?? STUDIO_LIGHTING_PRESETS.KYOTO_MORNING;
@@ -990,10 +1012,13 @@ export const SpatialStage3D: React.FC<SpatialStage3DProps> = ({
       renderer.render(scene, camera);
     };
 
-    animate();
+    renderer.setAnimationLoop(animate);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      disposed = true;
+      renderer.setAnimationLoop(null);
+      xrSessionRef.current?.end().catch(() => {});
+      xrSessionRef.current = null;
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -1178,6 +1203,46 @@ export const SpatialStage3D: React.FC<SpatialStage3DProps> = ({
     onSelectAnchor(next.id);
   };
 
+  const handleToggleWebXr = async () => {
+    const renderer = rendererRef.current;
+    if (!renderer || !webXrState.supported) {
+      setShowWebXrFallbackNotice((prev) => !prev);
+      return;
+    }
+    try {
+      const nextSession = await toggleImmersiveVrSession({
+        renderer,
+        currentSession: xrSessionRef.current,
+        onSessionStarted: () => {
+          setWebXrState({
+            status: 'active',
+            supported: true,
+            messageZh: 'WebXR immersive-vr 会话运行中（本地地面坐标系）'
+          });
+        },
+        onSessionEnded: () => {
+          xrSessionRef.current = null;
+          setWebXrState({
+            status: 'supported',
+            supported: true,
+            messageZh: 'WebXR immersive-vr 就绪 · 可在 PICO 浏览器进入空间立体视图'
+          });
+        }
+      });
+      xrSessionRef.current = nextSession;
+    } catch (err) {
+      setShowWebXrFallbackNotice(true);
+      setWebXrState({
+        status: 'error',
+        supported: false,
+        messageZh:
+          err instanceof Error
+            ? `WebXR 启动受限，已降级桌面仿真：${err.message}`
+            : 'WebXR 启动受限，已自动降级桌面 WebGL 仿真'
+      });
+    }
+  };
+
   return (
     <section
       className="spatial-panel stage-panel"
@@ -1282,16 +1347,40 @@ export const SpatialStage3D: React.FC<SpatialStage3DProps> = ({
           })}
         </div>
 
-        <button
-          type="button"
-          data-testid="toggle-pins-btn"
-          className={`pins-toggle-btn ${showPinsIn3D ? 'active' : ''}`}
-          onClick={onToggleShowPins}
-        >
-          {showPinsIn3D ? <Eye size={12} /> : <EyeOff size={12} />}
-          <span>3D 锚点钉 ({calloutAnchors.length})</span>
-        </button>
+        <div className="studio-right-actions">
+          <button
+            type="button"
+            data-testid="toggle-pins-btn"
+            className={`pins-toggle-btn ${showPinsIn3D ? 'active' : ''}`}
+            onClick={onToggleShowPins}
+          >
+            {showPinsIn3D ? <Eye size={12} /> : <EyeOff size={12} />}
+            <span>3D 锚点钉 ({calloutAnchors.length})</span>
+          </button>
+          <button
+            type="button"
+            data-testid="webxr-enter-btn"
+            className={`webxr-toggle-btn status-${webXrState.status}`}
+            onClick={handleToggleWebXr}
+            title={webXrState.messageZh}
+          >
+            <View size={12} />
+            <span>
+              {webXrState.status === 'active'
+                ? '退出 WebXR'
+                : webXrState.supported
+                  ? '进入 WebXR'
+                  : '桌面仿真'}
+            </span>
+          </button>
+        </div>
       </div>
+
+      {showWebXrFallbackNotice && !webXrState.supported && (
+        <div className="webxr-fallback-banner" data-testid="webxr-fallback-banner">
+          <span>{webXrState.messageZh}</span>
+        </div>
+      )}
 
       {/* Live WebGL PBR + RoomEnvironment 3D Stage */}
       <div className={`stage-canvas-frame studio-${lightingPreset.toLowerCase()}`}>

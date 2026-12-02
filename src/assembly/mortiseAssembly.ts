@@ -86,8 +86,8 @@ export interface MortiseAssemblyConfig {
   cutaway?: Partial<CutawayPlaneState>;
 }
 
-export const DEFAULT_SNAP_DISTANCE_METERS = 0.22;
-export const DEFAULT_SNAP_ANGLE_DEG = 16;
+export const DEFAULT_SNAP_DISTANCE_METERS = 0.18;
+export const DEFAULT_SNAP_ANGLE_DEG = 15;
 export const CUTAWAY_MIN_OFFSET = -0.85;
 export const CUTAWAY_MAX_OFFSET = 0.95;
 export const DEFAULT_CUTAWAY_OFFSET = 0.22;

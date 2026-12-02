@@ -613,6 +613,51 @@ input[type='range'].ink-range:focus-visible {
   color: var(--text-on-accent);
 }
 
+.studio-right-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.webxr-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--card-bg);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.webxr-toggle-btn.status-supported {
+  border-color: var(--accent-persimmon);
+  color: var(--accent-persimmon);
+  background: var(--elevated-bg);
+}
+
+.webxr-toggle-btn.status-active {
+  border-color: var(--accent-persimmon);
+  background: var(--accent-persimmon);
+  color: var(--text-on-accent);
+}
+
+.webxr-fallback-banner {
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--elevated-bg);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 /* Center 3D WebGL Gallery Stage */
 .stage-canvas-frame {
   position: relative;
